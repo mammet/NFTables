@@ -1,0 +1,129 @@
+#!/usr/sbin/nft -f
+
+#
+# This config was adapted from various sources.
+#
+# Use at your own risk. Learn what each rule does
+# prior to implementing in your environment.
+#
+
+flush ruleset
+
+# Here we're defining two groups of fictitious IP ranges
+# and then combining them in a second, single group.
+
+# This is just to illustrate how you can use nftables
+# to define variables and some interesting ways they
+# can be combined into your ruleset.
+
+define CDN = {
+    192.168.100.10,
+    192.168.100.20
+}
+
+define LOGSERVER = {
+    192.168.100.30
+}
+
+define REPO = {
+    192.168.100.40
+}
+
+define ROUTER = {
+    192.168.100.1
+}
+
+define JUMP = {
+    192.168.10.10
+}
+
+define PUBLIC_NIC = eth1
+
+define PUBLIC_NET = 192.168.100.0/24
+
+define PRIVATE_NIC = eth0
+
+define PRIVATE_NET = 192.168.10.0/24
+
+# Define the firewall table called [firewall].
+# [inet] means this table applies to ipv4 and ipv6.
+# The name is [firewall], but that can be changed if desired.
+
+table inet firewall {
+
+    # Chains are containers for rules.
+    # Set up a chain called [inbound], name can be customized if desired.
+    # We'll put our inbound rules here.
+
+    chain inbound {
+
+    	# By default, drop all traffic unless it meets
+    	# a filter criteria specified by the following rules.
+        type filter hook input priority 0; policy drop;
+
+        # --- GENERAL TRAFFIC --------------------------------------------------
+
+        # Allow traffic from established and related packets.
+        ct state established,related accept
+
+        # Drop invalid packets.
+        ct state invalid drop
+
+        # Allow loopback traffic.
+        iifname lo accept
+
+        # Allow all ICMP and IGMP traffic, but enforce a rate limit
+        # to help prevent some types of flood attacks.
+        ip protocol icmp limit rate 4/second accept
+        ip6 nexthdr ipv6-icmp limit rate 4/second accept
+        ip protocol igmp limit rate 4/second accept
+
+        # --- SPECIFIC TRAFFIC -------------------------------------------------
+
+        # Allow SSH on port 22.
+        # tcp dport 22 accept
+        tcp dport 22 ip saddr $JUMP meta iifname $PRIVATE_NIC accept
+
+        # Allow HTTP(S).
+        # -- From approved IP ranges only
+        tcp dport { http, https } ip saddr $CDN accept
+
+        # Allow Jekyll dev traffic on port 4000.
+        tcp dport 4000 accept
+
+        # Allow Hugo dev traffic on port 1313.
+        tcp dport 1313 accept
+
+        # Logging
+        log prefix "[nftables] Inbound Denied: " flags all counter drop
+
+    }
+
+    chain forward {
+
+        # Drop everything (if not a router)
+        type filter hook forward priority 0; policy drop;
+
+        # Uncomment to enable logging
+        log prefix "[nftables] Forward Denied: " flags all counter drop
+
+    }
+
+    chain outbound {
+
+    	# By default, drop all traffic unless it meets
+    	# a filter criteria specified by the following rules.
+        type filter hook output priority 0; policy drop;
+
+        # Allow traffic from established and related packets.
+        ct state established,related accept
+
+        # Allow HTTP(S).
+        # -- To software repository $REPO
+        tcp dport { http, https } ip daddr $REPO accept
+
+	# Allow syslog to $LOGHOST
+        tcp sport 6514 ip daddr $LOGHOST accept
+    }
+
+}

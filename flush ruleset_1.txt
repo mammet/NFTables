@@ -1,0 +1,105 @@
+flush ruleset
+
+table inet filter {
+    set public_input_tcp_accepted {
+        type inet_service; flags interval;
+        elements = {
+            http, 
+            https,
+        }
+    }
+
+    set public_input_udp_accepted {
+        type inet_service; flags interval;
+        elements = {
+            openvpn,
+            60000-61000, # mosh
+        }
+    }
+
+    set public_output_tcp_accepted {
+        type inet_service; flags interval;
+        elements = {
+            http,  
+            https,
+        }
+    }
+
+    set public_output_udp_accepted {
+        type inet_service; flags interval;
+        elements = {
+            openvpn,
+            60000-61000, # mosh
+        }
+    }
+
+    set private_input_tcp_accepted {
+        type inet_service; flags interval;
+        elements = {
+            ssh,
+            xmpp-client, xmpp-server,
+        }
+    }
+
+    set private_input_udp_accepted {
+        type inet_service; flags interval;
+        elements = {
+            openvpn,
+            60000-61000, # mosh
+        }
+    }
+
+    set private_output_tcp_accepted {
+        type inet_service; flags interval;
+        elements = {
+            http, 
+            https,
+            xmpp-client, xmpp-server,
+        }
+    }
+
+    set private_output_udp_accepted {
+        type inet_service; flags interval;
+        elements = {
+            openvpn,
+            60000-61000, # mosh
+        }
+    }
+
+
+    chain input {
+        type filter hook input priority 0; policy drop;
+
+        # allow from loopback
+        iifname lo accept
+
+        # Allow traffic from established and related packets, drop invalid
+        ct state vmap { established : accept, related : accept, invalid : drop } 
+
+        # allow icmp and igmp
+        ip6 nexthdr icmpv6 icmpv6 type { echo-request, echo-reply, packet-too-big, time-exceeded, parameter-problem, destination-unreachable, packet-too-big, mld-listener-query, mld-listener-report, mld-listener-reduction, nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, ind-neighbor-solicit, ind-neighbor-advert, mld2-listener-report } accept
+
+        ip protocol icmp icmp type { echo-request, echo-reply, destination-unreachable, router-solicitation, router-advertisement, time-exceeded, parameter-problem } accept
+
+        ip protocol igmp accept
+
+        # allow ports
+        tcp dport @tcp_accepted accept
+        udp dport @udp_accepted accept
+    }
+
+    chain output {
+        type filter hook output priority 0; policy accept;
+
+        # Allow traffic from established and related packets, drop invalid
+        ct state vmap { established : accept, related : accept, invalid : drop } 
+
+        # allow to loopback
+        iifname lo accept
+    }
+
+    chain forward {                                                              
+        # Drop everything (assumes this device is not a router)                  
+        type filter hook forward priority 0; policy drop;                        
+    }   
+}

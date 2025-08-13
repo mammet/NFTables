@@ -1,0 +1,87 @@
+#!/usr/bin/nft -f
+
+flush ruleset
+
+table inet filter {
+        chain input {
+                type filter hook input priority 0; policy drop;
+
+                # Accept local traffic (from input interface "lo")
+                iif lo accept
+
+                # Accept replies, drop invalid packets
+                ct state { established, related } accept
+                ct state invalid drop
+
+                # Accept ICMP and ICMPv6
+                meta l4proto { icmp, ipv6-icmp } accept
+
+                tcp dport { 22, 80, 443 } accept
+        }
+
+        chain forward {
+                type filter hook forward priority 0; policy drop;
+        }
+
+        chain output {
+                type filter hook output priority 0; policy drop;
+
+                # Accept local traffic (from input interface "lo")
+                oif lo accept
+
+                # Accept replies, drop invalid packets
+                ct state { established, related } accept
+                ct state invalid drop
+
+                # Accept ICMP and ICMPv6
+                # Tighten this one up to only allow to the router and on the private net
+                meta l4proto { icmp, ipv6-icmp } accept
+
+                # Tighten this one up to only allow to the repository
+                tcp dport { 80, 443 } accept
+        }
+
+}
+ip protocol vmap { udp : jump udp-chain, tcp : jump tcp-chain, icmp : jump icmp-chain}
+nft add rule inet example_table incoming_traffic ip protocol vmap { tcp : jump tcp_packets, udp : jump udp_packets }
+
+# IPv4 filtering
+table filter {
+        chain input {
+                 table filter hook input priority 0;
+                 ct state established accept
+                 ct state related accept
+                 meta iif lo accept
+                 tcp dport ssh counter packets 0 bytes 0 accept
+                 counter packets 5 bytes 5 log drop
+        }
+
+        chain output {
+                 table filter hook output priority 0;
+                 ct state established accept
+                 ct state related accept
+                 meta oif lo accept
+                 ct state new counter packets 0 bytes 0 accept
+        }
+}
+#IPv6 filtering
+table ip6 filter {
+        chain input {
+                 table filter hook input priority 0;
+                 ct state established accept
+                 ct state related accept
+                 meta iif lo accept
+                 tcp dport ssh counter packets 0 bytes 0 accept
+                 icmpv6 type { nd-neighbor-solicit, echo-request, nd-router-advert, nd-neighbor-advert } accept
+                 counter packets 5 bytes 5 log drop
+        }
+
+        chain output {
+                 table filter hook output priority 0;
+                 ct state established accept
+                 ct state related accept
+                 meta oif lo accept
+                 ct state new counter packets 0 bytes 0 accept
+        }
+
+
